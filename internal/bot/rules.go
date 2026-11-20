@@ -112,6 +112,8 @@ func highConfidenceUnknownNoHistorySpam(reason string, event MessageEvent) bool 
 		return reason == "forwarded-finance-group" && forwardedFinanceGroupSpam(event)
 	}
 	switch reason {
+	case "cjk-domain-spam":
+		return cjkDomainSpam(event.Text)
 	case "finance-private-invite":
 		return financePrivateInviteSpam(event.Text)
 	case "forwarded-finance-group":
@@ -153,6 +155,9 @@ func suspiciousReason(event MessageEvent) string {
 	}
 	if financePrivateInviteSpam(normalized) {
 		return "finance-private-invite"
+	}
+	if cjkDomainSpam(event.Text) {
+		return "cjk-domain-spam"
 	}
 	if cryptoSpamPattern.MatchString(normalized) {
 		return "crypto-keyword"
