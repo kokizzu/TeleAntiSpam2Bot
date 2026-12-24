@@ -126,9 +126,47 @@ func TestEvaluateMessageModeratesCryptoTextFromNoHistoryUser(t *testing.T) {
 	}
 }
 
+func TestEvaluateMessageModeratesMixedCyrillicCryptoOfferOutsideJoinWindow(t *testing.T) {
+	now := time.Unix(1000, 0)
+	decision := EvaluateMessage(testConfig(), HistoryView{
+		MessageCount:     2,
+		JoinedAt:         now.Add(-4 * 24 * time.Hour),
+		RecentMessageIDs: []int{74118, 74160},
+	}, MessageEvent{
+		MessageID: 74240,
+		Text:      "Рассмотрю предложения по USDT",
+		At:        now,
+		Now:       now,
+	})
+
+	if !decision.Moderate || !decision.BanUser || decision.Reason != "crypto-keyword" {
+		t.Fatalf("expected mixed Cyrillic crypto offer to meet high-confidence moderation, got %#v", decision)
+	}
+	if !reflect.DeepEqual(decision.DeleteMessageIDs, []int{74118, 74160, 74240}) {
+		t.Fatalf("unexpected mixed Cyrillic crypto delete ids: %#v", decision.DeleteMessageIDs)
+	}
+}
+
+func TestEvaluateMessageAllowsCyrillicCryptoDiscussionWithoutPitch(t *testing.T) {
+	now := time.Unix(1000, 0)
+	decision := EvaluateMessage(testConfig(), HistoryView{
+		MessageCount: 2,
+		JoinedAt:     now.Add(-4 * 24 * time.Hour),
+	}, MessageEvent{
+		MessageID: 20,
+		Text:      "Сравниваю курс USDT в сети",
+		At:        now,
+		Now:       now,
+	})
+
+	if decision.Moderate {
+		t.Fatalf("expected ordinary Cyrillic crypto discussion to be allowed, got %#v", decision)
+	}
+}
+
 func TestEvaluateMessageModeratesRepeatedSuspiciousTextOutsideJoinWindow(t *testing.T) {
 	now := time.Unix(1000, 0)
-	text := "Рассмотрю предложения по USDT"
+	text := "USDT price discussion"
 	decision := EvaluateMessage(testConfig(), HistoryView{
 		MessageCount:            2,
 		JoinedAt:                now.Add(-4 * 24 * time.Hour),
@@ -151,7 +189,7 @@ func TestEvaluateMessageModeratesRepeatedSuspiciousTextOutsideJoinWindow(t *test
 
 func TestEvaluateMessageRequiresTwoPriorMatchingSuspiciousPosts(t *testing.T) {
 	now := time.Unix(1000, 0)
-	text := "Рассмотрю предложения по USDT"
+	text := "USDT price discussion"
 	decision := EvaluateMessage(testConfig(), HistoryView{
 		MessageCount:            1,
 		JoinedAt:                now.Add(-4 * 24 * time.Hour),

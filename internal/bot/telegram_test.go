@@ -153,6 +153,48 @@ func TestHandleMessageModeratesFinancePrivateInviteRegression(t *testing.T) {
 	}
 }
 
+func TestHandleMessageModeratesCyrillicCryptoOfferFromExistingLowHistory(t *testing.T) {
+	store, err := OpenFileStore(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := testConfig()
+	client := &fakeTelegramClient{}
+	now := time.Unix(1000, 0)
+	const chatID int64 = -100123
+	const userID int64 = 55
+	if err := store.MarkJoin(chatID, userID, now.Add(-4*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	for _, messageID := range []int{74118, 74160} {
+		if err := store.RecordMessage(chatID, userID, messageID, now.Add(-time.Minute), cfg.DeleteRecentLimit); err != nil {
+			t.Fatalf("record existing message %d: %v", messageID, err)
+		}
+	}
+
+	err = HandleMessage(cfg, store, client, &tgbotapi.Message{
+		MessageID: 74240,
+		Date:      int(now.Unix()),
+		Chat:      &tgbotapi.Chat{ID: chatID, Type: "supergroup", Title: "Gophers ID"},
+		From:      &tgbotapi.User{ID: userID, FirstName: "Spam", UserName: "spammy"},
+		Text:      "Рассмотрю предложения по USDT",
+	}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !reflect.DeepEqual(client.deleted, []int{74118, 74160, 74240}) {
+		t.Fatalf("expected existing repeated crypto offer messages deleted, got %#v", client.deleted)
+	}
+	if !reflect.DeepEqual(client.banned, []int64{userID}) {
+		t.Fatalf("expected existing repeated crypto offer sender banned, got %#v", client.banned)
+	}
+	actions := store.ModerationActions()
+	if len(actions) != 1 || actions[0].Reason != "crypto-keyword" || actions[0].DeletedCount != 3 {
+		t.Fatalf("unexpected Cyrillic crypto moderation: %#v", actions)
+	}
+}
+
 func TestHandleMessageModeratesThirdIdenticalSuspiciousPostAfterRestart(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	store, err := OpenFileStore(statePath)
@@ -164,7 +206,7 @@ func TestHandleMessageModeratesThirdIdenticalSuspiciousPostAfterRestart(t *testi
 	now := time.Unix(1000, 0)
 	const chatID int64 = -100123
 	const userID int64 = 55
-	text := "Рассмотрю предложения по USDT"
+	text := "USDT price discussion"
 	if err := store.MarkJoin(chatID, userID, now.Add(-4*24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}

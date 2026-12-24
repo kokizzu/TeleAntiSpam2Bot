@@ -12,10 +12,10 @@ looks suspicious.
 By default, auto-ban requires that the bot observed the user joining recently,
 except for high-confidence one-message spam such as an external contact handle
 with a money/work pitch or a commercial-finance phrase with a private Telegram
-invite. This avoids treating an old group member as
-"new" only because the bot was just started with an empty state file. The looser
-no-history path can be enabled with `TELEANTISPAM_ALLOW_UNKNOWN_NO_HISTORY=true`
-after accepting that tradeoff.
+invite, and Cyrillic-heavy crypto offers. This avoids treating an old group
+member as "new" only because the bot was just started with an empty state file.
+The looser no-history path can be enabled with
+`TELEANTISPAM_ALLOW_UNKNOWN_NO_HISTORY=true` after accepting that tradeoff.
 
 Repeated suspicious text is also eligible when it matches two earlier messages
 from the same user in the retained recent history. Matching ignores case and

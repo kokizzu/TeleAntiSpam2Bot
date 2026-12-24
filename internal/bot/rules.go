@@ -14,6 +14,7 @@ var cryptoSpamPattern = regexp.MustCompile(`(?i)\b(airdrop|bitcoin|btc|crypto|de
 var unknownNoHistoryContactPattern = regexp.MustCompile(`(?i)(\bt\.me/[a-z0-9_]+|\btelegram\.me/[a-z0-9_]+|@[a-z0-9_]{4,})`)
 var unknownNoHistoryCryptoPitchPattern = regexp.MustCompile(`(?i)\b(airdrop|earned?|earning|income|investment|mentor(ship)?|profit|pump|signal|trading|usdt|wallet)\b`)
 var unknownNoHistoryCyrillicPitchPattern = regexp.MustCompile(`(?i)(график|доход|занятост|заработ|команд|набор|онлайн|подработ|пишите|работ|ставьте|удален)`)
+var unknownNoHistoryCyrillicCryptoOfferPattern = regexp.MustCompile(`(?i)(предлож.{0,32}(airdrop|bitcoin|btc|crypto|defi|eth|ethereum|ton|usdt|wallet|web3|крипт|биткоин|кошелек|кошелёк)|(airdrop|bitcoin|btc|crypto|defi|eth|ethereum|ton|usdt|wallet|web3|крипт|биткоин|кошелек|кошелёк).{0,32}предлож)`)
 var unknownNoHistoryCJKPitchPattern = regexp.MustCompile(`(送彩金|加入群|进群|联系.{0,4}(客服|我)|客服|兼职|赚钱|收益|投资|理财|钱包|空投|交易|博彩|彩票|下注|代理|私信|扫码|领取|福利|优惠|返利|会员|推广|网赌|投注)`)
 var forwardedFinanceTermPattern = regexp.MustCompile(`(?i)\b(airdrop|bitcoin|btc|crypto|defi|ethereum|eth|finance|financial|forex|fx|income|invest(?:ing|ment)?|market|profit|pump|signal|stock|trading|usdt|wallet|web3)\b`)
 var forwardedFinancePitchPattern = regexp.MustCompile(`(?i)(\bt\.me/[a-z0-9_]+|\btelegram\.me/[a-z0-9_]+|@[a-z0-9_]{4,}|\b(channel|earned?|earning|group|income|invest(?:ing|ment)?|join|mentor(ship)?|profit|pump|signal|subscribe|trading|usdt|vip|wallet)\b)`)
@@ -157,6 +158,10 @@ func highConfidenceUnknownNoHistorySpam(reason string, event MessageEvent) bool 
 	case "cjk-heavy":
 		return unknownNoHistoryCJKPitchPattern.MatchString(normalized)
 	case "crypto-keyword":
+		if cyrillicHeavy(event.Text) &&
+			(unknownNoHistoryCyrillicPitchPattern.MatchString(normalized) || unknownNoHistoryCyrillicCryptoOfferPattern.MatchString(normalized)) {
+			return true
+		}
 		if !unknownNoHistoryContactPattern.MatchString(normalized) {
 			return false
 		}
