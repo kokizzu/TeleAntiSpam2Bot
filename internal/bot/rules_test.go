@@ -19,13 +19,15 @@ func testConfig() Config {
 
 func TestEvaluateMessageNeverModeratesObservedTenPostUser(t *testing.T) {
 	now := time.Unix(1000, 0)
+	text := "免费 bitcoin крипто 0"
 	decision := EvaluateMessage(testConfig(), HistoryView{
-		MessageCount:     10,
-		JoinedAt:         now.Add(-time.Minute),
-		RecentMessageIDs: []int{1, 2, 3},
+		MessageCount:            10,
+		JoinedAt:                now.Add(-time.Minute),
+		RecentMessageIDs:        []int{1, 2, 3},
+		RecentMessageTextHashes: []string{messageTextHash(text), messageTextHash(text)},
 	}, MessageEvent{
 		MessageID: 4,
-		Text:      "免费 bitcoin крипто 0",
+		Text:      text,
 		At:        now,
 		Now:       now,
 	})
@@ -73,6 +75,23 @@ func TestEvaluateMessageModeratesLowHistoryCJKText(t *testing.T) {
 	}
 }
 
+func TestEvaluateMessageModeratesFourHanCharactersDespiteLatinNoise(t *testing.T) {
+	now := time.Unix(1000, 0)
+	decision := EvaluateMessage(testConfig(), HistoryView{
+		MessageCount: 1,
+		JoinedAt:     now.Add(-time.Hour),
+	}, MessageEvent{
+		MessageID: 14,
+		Text:      "vx代收 日入8ooo",
+		At:        now,
+		Now:       now,
+	})
+
+	if !decision.Moderate || decision.Reason != "cjk-heavy" {
+		t.Fatalf("expected four-Han-character text with Latin noise to be moderated, got %#v", decision)
+	}
+}
+
 func TestEvaluateMessageModeratesLowHistoryCyrillicText(t *testing.T) {
 	now := time.Unix(1000, 0)
 	decision := EvaluateMessage(testConfig(), HistoryView{
@@ -104,6 +123,54 @@ func TestEvaluateMessageModeratesCryptoTextFromNoHistoryUser(t *testing.T) {
 
 	if !decision.Moderate || decision.Reason != "crypto-keyword" {
 		t.Fatalf("expected crypto-keyword moderation, got %#v", decision)
+	}
+}
+
+func TestEvaluateMessageModeratesRepeatedSuspiciousTextOutsideJoinWindow(t *testing.T) {
+	now := time.Unix(1000, 0)
+	text := "Рассмотрю предложения по USDT"
+	decision := EvaluateMessage(testConfig(), HistoryView{
+		MessageCount:            2,
+		JoinedAt:                now.Add(-4 * 24 * time.Hour),
+		RecentMessageIDs:        []int{74118, 74160},
+		RecentMessageTextHashes: []string{messageTextHash(text), messageTextHash(text)},
+	}, MessageEvent{
+		MessageID: 74240,
+		Text:      text,
+		At:        now,
+		Now:       now,
+	})
+
+	if !decision.Moderate || !decision.BanUser || decision.Reason != "repeated-suspicious-message" {
+		t.Fatalf("expected repeated suspicious text to be moderated, got %#v", decision)
+	}
+	if !reflect.DeepEqual(decision.DeleteMessageIDs, []int{74118, 74160, 74240}) {
+		t.Fatalf("unexpected repeated-message delete ids: %#v", decision.DeleteMessageIDs)
+	}
+}
+
+func TestEvaluateMessageRequiresTwoPriorMatchingSuspiciousPosts(t *testing.T) {
+	now := time.Unix(1000, 0)
+	text := "Рассмотрю предложения по USDT"
+	decision := EvaluateMessage(testConfig(), HistoryView{
+		MessageCount:            1,
+		JoinedAt:                now.Add(-4 * 24 * time.Hour),
+		RecentMessageTextHashes: []string{messageTextHash(text)},
+	}, MessageEvent{
+		MessageID: 74240,
+		Text:      text,
+		At:        now,
+		Now:       now,
+	})
+
+	if decision.Moderate {
+		t.Fatalf("one prior matching post must not bypass the normal eligibility gate, got %#v", decision)
+	}
+}
+
+func TestMessageTextHashIgnoresCaseAndWhitespace(t *testing.T) {
+	if got, want := messageTextHash(" USDT   offer\nnow "), messageTextHash("usdt offer now"); got != want {
+		t.Fatalf("equivalent text produced different hashes: %q != %q", got, want)
 	}
 }
 

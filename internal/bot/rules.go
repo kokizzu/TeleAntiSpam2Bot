@@ -1,6 +1,8 @@
 package bot
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"regexp"
 	"sort"
 	"strings"
@@ -36,10 +38,11 @@ type MessageEvent struct {
 }
 
 type HistoryView struct {
-	MessageCount     int
-	FirstSeenAt      time.Time
-	JoinedAt         time.Time
-	RecentMessageIDs []int
+	MessageCount            int
+	FirstSeenAt             time.Time
+	JoinedAt                time.Time
+	RecentMessageIDs        []int
+	RecentMessageTextHashes []string
 }
 
 type ModerationDecision struct {
@@ -47,6 +50,17 @@ type ModerationDecision struct {
 	Reason           string
 	DeleteMessageIDs []int
 	BanUser          bool
+}
+
+const repeatedSuspiciousTextMatches = 2
+
+func messageTextHash(text string) string {
+	normalized := strings.ToLower(strings.Join(strings.Fields(text), " "))
+	if normalized == "" {
+		return ""
+	}
+	digest := sha256.Sum256([]byte(normalized))
+	return hex.EncodeToString(digest[:])
 }
 
 func EvaluateMessage(cfg Config, history HistoryView, event MessageEvent) ModerationDecision {
@@ -63,12 +77,16 @@ func EvaluateMessage(cfg Config, history HistoryView, event MessageEvent) Modera
 		(strings.TrimSpace(event.Text) != "" || event.HasInlineButtons) {
 		reason = "immediate-join-post"
 	}
+	repeated := reason != "" && hasRepeatedSuspiciousText(history, event.Text)
 	if reason == "" {
 		return ModerationDecision{}
 	}
 
-	if !eligibleLowHistory(cfg, history, event, reason) {
+	if !repeated && !eligibleLowHistory(cfg, history, event, reason) {
 		return ModerationDecision{}
+	}
+	if repeated {
+		reason = "repeated-suspicious-message"
 	}
 
 	return ModerationDecision{
@@ -77,6 +95,24 @@ func EvaluateMessage(cfg Config, history HistoryView, event MessageEvent) Modera
 		DeleteMessageIDs: messageIDsToDelete(history.RecentMessageIDs, event.MessageID, cfg.DeleteRecentLimit),
 		BanUser:          true,
 	}
+}
+
+func hasRepeatedSuspiciousText(history HistoryView, text string) bool {
+	hash := messageTextHash(text)
+	if hash == "" {
+		return false
+	}
+	matches := 0
+	for _, previous := range history.RecentMessageTextHashes {
+		if previous != hash {
+			continue
+		}
+		matches++
+		if matches >= repeatedSuspiciousTextMatches {
+			return true
+		}
+	}
+	return false
 }
 
 func tooOldForModeration(cfg Config, event MessageEvent) bool {
@@ -206,6 +242,9 @@ func cjkHeavy(text string) bool {
 		case unicode.Is(unicode.Latin, r):
 			latin++
 		}
+	}
+	if han >= 4 {
+		return true
 	}
 	return han >= 2 && (latin <= 4 || han >= latin*3)
 }

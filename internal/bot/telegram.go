@@ -293,7 +293,7 @@ func HandleTelegramMessage(cfg Config, store *FileStore, client TelegramClient, 
 	})
 
 	if !decision.Moderate {
-		return store.RecordMessage(chatID, userID, message.MessageID, messageTime, cfg.DeleteRecentLimit)
+		return store.RecordMessageWithText(chatID, userID, message.MessageID, messageTime, text, cfg.DeleteRecentLimit)
 	}
 
 	evidence := client.FetchAccountEvidence(chatID, *message.From)
@@ -308,7 +308,7 @@ func HandleTelegramMessage(cfg Config, store *FileStore, client TelegramClient, 
 			evidence.ChatMemberLookupError,
 			decision.Reason,
 		)
-		return store.RecordMessage(chatID, userID, message.MessageID, messageTime, cfg.DeleteRecentLimit)
+		return store.RecordMessageWithText(chatID, userID, message.MessageID, messageTime, text, cfg.DeleteRecentLimit)
 	}
 
 	if protectedChatMemberStatus(evidence.ChatMemberStatus) {
@@ -319,7 +319,7 @@ func HandleTelegramMessage(cfg Config, store *FileStore, client TelegramClient, 
 			evidence.ChatMemberStatus,
 			decision.Reason,
 		)
-		return store.RecordMessage(chatID, userID, message.MessageID, messageTime, cfg.DeleteRecentLimit)
+		return store.RecordMessageWithText(chatID, userID, message.MessageID, messageTime, text, cfg.DeleteRecentLimit)
 	}
 
 	action := ModerationAction{
@@ -359,7 +359,7 @@ func HandleTelegramMessage(cfg Config, store *FileStore, client TelegramClient, 
 		cfg.DryRun,
 	)
 
-	if err := store.MarkModerated(chatID, userID, message.MessageID, messageTime, decision.Reason, cfg.DeleteRecentLimit); err != nil {
+	if err := store.MarkModeratedWithText(chatID, userID, message.MessageID, messageTime, decision.Reason, text, cfg.DeleteRecentLimit); err != nil {
 		action.Errors = append(action.Errors, "record moderation: "+err.Error())
 		_ = store.AppendModerationAction(action, cfg.ActionLogLimit)
 		return err

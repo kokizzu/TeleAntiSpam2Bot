@@ -61,13 +61,14 @@ type ReasonStats struct {
 }
 
 type UserHistory struct {
-	MessageCount     int       `json:"message_count"`
-	FirstSeenAt      time.Time `json:"first_seen_at,omitempty"`
-	JoinedAt         time.Time `json:"joined_at,omitempty"`
-	LastMessageAt    time.Time `json:"last_message_at,omitempty"`
-	LastModeratedAt  time.Time `json:"last_moderated_at,omitempty"`
-	LastModeration   string    `json:"last_moderation,omitempty"`
-	RecentMessageIDs []int     `json:"recent_message_ids,omitempty"`
+	MessageCount            int       `json:"message_count"`
+	FirstSeenAt             time.Time `json:"first_seen_at,omitempty"`
+	JoinedAt                time.Time `json:"joined_at,omitempty"`
+	LastMessageAt           time.Time `json:"last_message_at,omitempty"`
+	LastModeratedAt         time.Time `json:"last_moderated_at,omitempty"`
+	LastModeration          string    `json:"last_moderation,omitempty"`
+	RecentMessageIDs        []int     `json:"recent_message_ids,omitempty"`
+	RecentMessageTextHashes []string  `json:"recent_message_text_hashes,omitempty"`
 }
 
 type ModerationAction struct {
@@ -163,14 +164,19 @@ func (store *FileStore) History(chatID int64, userID int64) HistoryView {
 
 	history := store.historyLocked(chatID, userID)
 	return HistoryView{
-		MessageCount:     history.MessageCount,
-		FirstSeenAt:      history.FirstSeenAt,
-		JoinedAt:         history.JoinedAt,
-		RecentMessageIDs: append([]int(nil), history.RecentMessageIDs...),
+		MessageCount:            history.MessageCount,
+		FirstSeenAt:             history.FirstSeenAt,
+		JoinedAt:                history.JoinedAt,
+		RecentMessageIDs:        append([]int(nil), history.RecentMessageIDs...),
+		RecentMessageTextHashes: append([]string(nil), history.RecentMessageTextHashes...),
 	}
 }
 
 func (store *FileStore) RecordMessage(chatID int64, userID int64, messageID int, at time.Time, recentLimit int) error {
+	return store.RecordMessageWithText(chatID, userID, messageID, at, "", recentLimit)
+}
+
+func (store *FileStore) RecordMessageWithText(chatID int64, userID int64, messageID int, at time.Time, text string, recentLimit int) error {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 
@@ -181,10 +187,15 @@ func (store *FileStore) RecordMessage(chatID int64, userID int64, messageID int,
 	history.MessageCount++
 	history.LastMessageAt = at
 	history.RecentMessageIDs = appendRecentMessage(history.RecentMessageIDs, messageID, recentLimit)
+	history.RecentMessageTextHashes = appendRecentMessageTextHash(history.RecentMessageTextHashes, text, recentLimit)
 	return store.saveLocked()
 }
 
 func (store *FileStore) MarkModerated(chatID int64, userID int64, messageID int, at time.Time, reason string, recentLimit int) error {
+	return store.MarkModeratedWithText(chatID, userID, messageID, at, reason, "", recentLimit)
+}
+
+func (store *FileStore) MarkModeratedWithText(chatID int64, userID int64, messageID int, at time.Time, reason string, text string, recentLimit int) error {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 
@@ -197,6 +208,7 @@ func (store *FileStore) MarkModerated(chatID int64, userID int64, messageID int,
 	history.LastModeratedAt = at
 	history.LastModeration = reason
 	history.RecentMessageIDs = appendRecentMessage(history.RecentMessageIDs, messageID, recentLimit)
+	history.RecentMessageTextHashes = appendRecentMessageTextHash(history.RecentMessageTextHashes, text, recentLimit)
 	return store.saveLocked()
 }
 
@@ -393,6 +405,21 @@ func appendRecentMessage(ids []int, messageID int, limit int) []int {
 		ids = ids[len(ids)-limit:]
 	}
 	return ids
+}
+
+func appendRecentMessageTextHash(hashes []string, text string, limit int) []string {
+	hash := messageTextHash(text)
+	if hash == "" {
+		return hashes
+	}
+	if limit < 1 {
+		limit = defaultDeleteRecentLimit
+	}
+	hashes = append(hashes, hash)
+	if len(hashes) > limit {
+		hashes = hashes[len(hashes)-limit:]
+	}
+	return hashes
 }
 
 func recentMessageContains(ids []int, messageID int) bool {

@@ -153,6 +153,71 @@ func TestHandleMessageModeratesFinancePrivateInviteRegression(t *testing.T) {
 	}
 }
 
+func TestHandleMessageModeratesThirdIdenticalSuspiciousPostAfterRestart(t *testing.T) {
+	statePath := filepath.Join(t.TempDir(), "state.json")
+	store, err := OpenFileStore(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := testConfig()
+	client := &fakeTelegramClient{}
+	now := time.Unix(1000, 0)
+	const chatID int64 = -100123
+	const userID int64 = 55
+	text := "Рассмотрю предложения по USDT"
+	if err := store.MarkJoin(chatID, userID, now.Add(-4*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	for i, messageID := range []int{74118, 74160} {
+		messageTime := now.Add(time.Duration(i-2) * time.Minute)
+		err := HandleMessage(cfg, store, client, &tgbotapi.Message{
+			MessageID: messageID,
+			Date:      int(messageTime.Unix()),
+			Chat:      &tgbotapi.Chat{ID: chatID, Type: "supergroup", Title: "Gophers ID"},
+			From:      &tgbotapi.User{ID: userID, FirstName: "Spam", UserName: "spammy"},
+			Text:      text,
+		}, now)
+		if err != nil {
+			t.Fatalf("record repeated seed message %d: %v", messageID, err)
+		}
+	}
+	if len(client.deleted) != 0 || len(client.banned) != 0 {
+		t.Fatalf("two matching posts must not reach the repeat threshold, deleted=%v banned=%v", client.deleted, client.banned)
+	}
+
+	store, err = OpenFileStore(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := store.History(chatID, userID)
+	if len(history.RecentMessageTextHashes) != 2 || history.RecentMessageTextHashes[0] != messageTextHash(text) || history.RecentMessageTextHashes[1] != messageTextHash(text) {
+		t.Fatalf("expected both repeated text hashes to survive restart, got %#v", history.RecentMessageTextHashes)
+	}
+
+	err = HandleMessage(cfg, store, client, &tgbotapi.Message{
+		MessageID: 74240,
+		Date:      int(now.Unix()),
+		Chat:      &tgbotapi.Chat{ID: chatID, Type: "supergroup", Title: "Gophers ID"},
+		From:      &tgbotapi.User{ID: userID, FirstName: "Spam", UserName: "spammy"},
+		Text:      text,
+	}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !reflect.DeepEqual(client.deleted, []int{74118, 74160, 74240}) {
+		t.Fatalf("expected all three identical spam posts deleted, got %#v", client.deleted)
+	}
+	if !reflect.DeepEqual(client.banned, []int64{userID}) {
+		t.Fatalf("expected repeated spam sender banned, got %#v", client.banned)
+	}
+	actions := store.ModerationActions()
+	if len(actions) != 1 || actions[0].Reason != "repeated-suspicious-message" || actions[0].DeletedCount != 3 {
+		t.Fatalf("unexpected repeated-message action: %#v", actions)
+	}
+}
+
 func TestTelegramRequestErrorRedactsBotToken(t *testing.T) {
 	const token = "123456:secret-token"
 	err := telegramRequestError(&url.Error{

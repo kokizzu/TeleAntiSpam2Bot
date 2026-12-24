@@ -17,6 +17,12 @@ invite. This avoids treating an old group member as
 no-history path can be enabled with `TELEANTISPAM_ALLOW_UNKNOWN_NO_HISTORY=true`
 after accepting that tradeoff.
 
+Repeated suspicious text is also eligible when it matches two earlier messages
+from the same user in the retained recent history. Matching ignores case and
+whitespace. Repeat tracking stores SHA-256 text fingerprints, not a separate
+plaintext message log. This check still respects the configured safe-post and
+message-age limits.
+
 Additional rules detect betting promotions with a registration/reward pitch and
 external contact, actual inline keyboard buttons, and a first content message
 less than one second after an observed join. Telegram supplies whole-second
